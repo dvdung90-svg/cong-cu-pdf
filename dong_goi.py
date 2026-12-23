@@ -16,7 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-NAME, VERSION = "CongCuPDF", (1, 0, 0, 0)
+NAME, VERSION = "CongCuPDF", (1, 1, 0, 0)
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "phat_hanh"
 

@@ -27,6 +27,8 @@ class Request:
     keep_upper: bool = True
     patches: list = field(default_factory=list)
     wait: bool = False  # cho phép dừng lại để đọc chữ trên trang scan (vài giây)
+    numbers: object = None  # overlays.PageNumbers
+    watermark: object = None  # overlays.Watermark
     label: str = ""
     options: eng.LabelOptions = field(default_factory=eng.LabelOptions)
 
@@ -39,6 +41,8 @@ class View:
     scale: float  # điểm ảnh trên mỗi điểm PDF
     paper: tuple[float, float]
     changes: int = 0
+    numbered: bool = False
+    marked: bool = False
     label_image: bytes = b""
     label_box: tuple | None = None  # (x0, y0, x1, y1) theo điểm PDF; None = trang này không dán
     label_ratio: float = 1.0  # cao / rộng
@@ -67,12 +71,22 @@ class Previewer:
         return self._labels[key]
 
     def _plan(self, doc, r: Request, label):
-        key = (self._stamp_of(r.file), self._stamp_of(r.label), dataclasses.astuple(r.options))
+        key = (self._stamp_of(r.file), self._stamp_of(r.label), dataclasses.astuple(r.options),
+               r.numbers)
         if key not in self._plans:
             if len(self._plans) > 50:
                 self._plans.clear()
             result = eng.Result(source=r.file)
-            self._plans[key] = (*eng.plan_label(doc, label, r.options, result), result.warnings)
+            if r.numbers:  # nhãn phải tránh cả số trang sắp đánh
+                with eng.open_pdf(r.file, permission=0) as copy:
+                    try:
+                        eng.number_pages(copy, r.numbers, [])
+                    except eng.PdfEditError:
+                        pass  # lỗi này được báo ở phần đánh số
+                    plan = eng.plan_label(copy, label, r.options, result)
+            else:
+                plan = eng.plan_label(doc, label, r.options, result)
+            self._plans[key] = (*plan, result.warnings)
         return self._plans[key]
 
     def render(self, r: Request) -> View:
@@ -112,10 +126,25 @@ class Previewer:
                         changes += sum(rule.count for rule in rules)
                     except eng.PdfEditError as exc:
                         notes.append(str(exc))
+            numbered = marked = False
+            if r.edited and r.numbers:
+                try:
+                    numbered = number in eng.number_pages(doc, r.numbers, notes, number)
+                except eng.PdfEditError as exc:
+                    notes.append(str(exc))
+            if r.edited and r.watermark:
+                try:
+                    from overlays import Mark
+                    mark = Mark(r.watermark)
+                    marked = number in eng.mark_pages(doc, mark, notes, number)
+                    if marked and mark.note:
+                        notes.append(mark.note)
+                except eng.PdfEditError as exc:
+                    notes.append(str(exc))
             paper = page.rect
             scale = min(r.width / paper.width, r.height / paper.height) * r.zoom
             image = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False).tobytes("ppm")
-            view = View(number, len(doc), image, scale, (paper.width, paper.height), changes,
+            view = View(number, len(doc), image, scale, (paper.width, paper.height), changes, numbered, marked,
                         notes=eng._group_warnings(notes), scan=scan, pending=pending)
             if label and plan and number in targets:
                 box = eng._label_rect(page, label, r.options, *plan)

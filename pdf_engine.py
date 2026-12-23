@@ -41,6 +41,8 @@ class Result:
     replaced: int = 0
     pages: int = 0
     stamped: int = 0
+    numbered: int = 0  # số trang đã đánh số
+    marked: int = 0  # số trang có watermark
     patched: int = 0  # số vùng tự khoanh đã sửa
     texts: list[tuple[str, str, int]] = field(default_factory=list)  # (tìm, thay, số chỗ)
     fonts: list[str] = field(default_factory=list)
@@ -309,8 +311,40 @@ def plan_label(doc, label: Label, o: LabelOptions, result: Result) -> tuple[list
     return targets, plans[best]
 
 
-def _stamp(doc, label: Label, o: LabelOptions, result: Result) -> None:
-    targets, plan = plan_label(doc, label, o, result)
+def _targets(spec: str, count: int, what: str, warnings: list[str]) -> list[int]:
+    targets, beyond = parse_pages(spec, count)
+    if not targets:
+        raise PdfEditError(f"Tài liệu có {count} trang, không có trang “{spec}” để {what}.")
+    if beyond:
+        warnings.append(f"Tài liệu chỉ có {count} trang, bỏ qua phần vượt quá của “{spec}”")
+    return targets
+
+
+def number_pages(doc, o, warnings: list[str], only: int | None = None) -> list[int]:
+    """Đánh số trang (overlays.PageNumbers). only: chỉ vẽ trang này. Trả về các trang được đánh số."""
+    from overlays import add_number, number_spot, number_text
+    targets = _targets(o.pages, len(doc), "đánh số", warnings)
+    for n in targets:
+        if only is not None and n != only:
+            continue
+        page, text = doc[n], number_text(o, n, targets, len(doc))
+        box = number_spot(page, o, text)[2]
+        if _Footer(page, box.y0 - 3).busy(box):
+            warnings.append(f"Trang {n + 1}: số trang có thể đè nội dung sẵn có")
+        add_number(page, o, text)
+    return targets
+
+
+def mark_pages(doc, mark, warnings: list[str], only: int | None = None) -> list[int]:
+    """Dán watermark (overlays.Mark). only: chỉ dán trang này."""
+    targets = _targets(mark.options.pages, len(doc), "dán watermark", warnings)
+    for n in targets:
+        if only is None or n == only:
+            mark.add(doc[n])
+    return targets
+
+
+def _stamp(doc, label: Label, o: LabelOptions, targets, plan, result: Result) -> None:
     result.stamped = len(targets)
     for page in (doc[i] for i in targets):
         rect = _label_rect(page, label, o, *plan)
@@ -349,17 +383,20 @@ def free_path(path: Path) -> Path:
 
 def process(source, output_dir, new: str = "", old: str = "", label_path="",
             options: LabelOptions | None = None, password: str = "",
-            texts=(), ignore_case: bool = True, keep_upper: bool = True, patches=()) -> Result:
+            texts=(), ignore_case: bool = True, keep_upper: bool = True, patches=(),
+            numbers=None, watermark=None) -> Result:
     """Xử lý một file. Lỗi được ghi vào Result chứ không ném ra ngoài.
 
     texts: danh sách (tìm, thay) áp dụng cho mọi trang, ngoài việc thay ký hiệu.
     patches: các vùng người dùng tự khoanh trên trang scan (scan_edit.Patch).
+    numbers, watermark: overlays.PageNumbers và overlays.Watermark, None = không dùng.
     """
     result = Result(source=str(source), old=old.strip(), new=normalize(new.strip()))
     doc = None
     try:
-        if not result.new and not label_path and not texts and not patches:
-            raise PdfEditError("Chưa có ký hiệu mới, văn bản cần thay hoặc file nhãn.")
+        if not (result.new or label_path or texts or patches or numbers or watermark):
+            raise PdfEditError("Chưa chọn việc cần làm: ký hiệu mới, văn bản cần thay, nhãn, số trang "
+                               "hoặc watermark.")
         rules = [Rule(a, b, ignore_case=ignore_case, keep_upper=keep_upper) for a, b in texts]
         doc = open_pdf(source, password)
         result.pages = len(doc)
@@ -394,8 +431,20 @@ def process(source, output_dir, new: str = "", old: str = "", label_path="",
             result.texts = [(r.old, r.new, r.count) for r in rules if not r.symbol]
             if result.texts and not any(n for *_, n in result.texts):
                 result.warnings.append("Không thấy văn bản cần thay")
+        # Đánh số trước để nhãn tự tránh số trang; watermark dán sau khi đã chọn chỗ cho nhãn
+        if numbers:
+            result.numbered = len(number_pages(doc, numbers, result.warnings))
         if label_path:
-            _stamp(doc, Label(label_path), options or LabelOptions(), result)
+            label, options = Label(label_path), options or LabelOptions()
+            plan = plan_label(doc, label, options, result)
+        if watermark:
+            from overlays import Mark
+            mark = Mark(watermark)
+            result.marked = len(mark_pages(doc, mark, result.warnings))
+            if mark.note:
+                result.warnings.append(mark.note)
+        if label_path:
+            _stamp(doc, label, options, *plan, result)
         out_dir = Path(output_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         target = free_path(out_dir / Path(source).name)

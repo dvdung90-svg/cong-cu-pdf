@@ -49,9 +49,11 @@ def write_report(folder, results) -> Path:
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["Trạng thái", "File gốc", "File kết quả", "Ký hiệu cũ", "Ký hiệu mới",
-                    "Số chỗ thay", "Thay văn bản", "Số trang", "Số trang dán nhãn", "Font", "Ghi chú"])
+                    "Số chỗ thay", "Thay văn bản", "Số trang", "Số trang dán nhãn", "Font", "Ghi chú",
+                    "Số trang đánh số", "Số trang có watermark"])
         for r in results:
             w.writerow([r.status, r.source, r.output, r.old, r.new, r.replaced,
                         "; ".join(f"{a} → {b}: {n}" for a, b, n in r.texts), r.pages, r.stamped,
-                        "; ".join(r.fonts), " | ".join([r.error] * bool(r.error) + r.warnings)])
+                        "; ".join(r.fonts), " | ".join([r.error] * bool(r.error) + r.warnings),
+                        r.numbered, r.marked])
     return path

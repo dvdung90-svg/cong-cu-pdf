@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pdf_engine as eng
 from jobs import OUT_NAME, expand, read_list, write_report
+from overlays import IMAGE_TYPES, PageNumbers, Watermark
 
 
 # -------------------------------------------------------------------- dòng lệnh
@@ -96,6 +97,21 @@ def run_cli(argv) -> int:
     ap.add_argument("--rong", type=float, help="chiều rộng nhãn (mm)")
     ap.add_argument("--cao", type=float, help="chiều cao nhãn (mm)")
     ap.add_argument("--cach-day", type=float, default=6.0, help="khoảng cách tới mép dưới (mm)")
+    ap.add_argument("--danh-so", nargs="?", const="{n}", metavar="KIEU",
+                    help="đánh số trang; kiểu dùng {n} = số trang, {t} = tổng, ví dụ: \"Trang {n}/{t}\"")
+    ap.add_argument("--so-vi-tri", default="chan-giua", choices=[f"{a}-{b}" for a in ("chan", "dau")
+                                                                 for b in ("trai", "giua", "phai")])
+    ap.add_argument("--so-bat-dau", type=int, default=1, metavar="N", help="số ghi trên trang đầu tiên được đánh")
+    ap.add_argument("--so-co", type=float, default=12, metavar="PT", help="cỡ chữ số trang")
+    ap.add_argument("--so-trang", default="", help="các trang cần đánh số, ví dụ 2- để bỏ trang bìa")
+    ap.add_argument("--watermark", metavar="CHU_HOAC_ANH", help="chữ, hoặc đường dẫn ảnh (tự tách nền)")
+    ap.add_argument("--wm-dam", type=float, default=15, metavar="PHAN_TRAM", help="độ đậm watermark, 5 đến 100")
+    ap.add_argument("--wm-rong", type=float, default=60, metavar="PHAN_TRAM", help="bề rộng so với trang")
+    ap.add_argument("--wm-goc", type=float, default=45, help="góc nghiêng (độ)")
+    ap.add_argument("--wm-mau", choices=["xam", "do", "xanh"], default="xam", help="màu chữ")
+    ap.add_argument("--wm-lap", action="store_true", help="lặp kín trang")
+    ap.add_argument("--wm-giu-nen", action="store_true", help="không tách nền ảnh")
+    ap.add_argument("--wm-trang", default="", help="các trang cần dán watermark")
     ap.add_argument("--mat-khau", default="", help="mật khẩu PDF (nếu có)")
     a = ap.parse_args(argv)
     try:
@@ -112,8 +128,19 @@ def run_cli(argv) -> int:
         if not all(0 <= v <= 100 for v in a.toa_do):
             ap.error("--toa-do phải nằm trong khoảng 0 đến 100")
         options.align, options.pos = "custom", (a.toa_do[0] / 100, a.toa_do[1] / 100)
+    numbers = watermark = None
+    if a.danh_so:
+        edge, side = a.so_vi_tri.split("-")
+        numbers = PageNumbers(a.danh_so, {"trai": "left", "giua": "center", "phai": "right"}[side], edge == "dau",
+                              a.so_bat_dau, a.so_co, pages=a.so_trang)
+    if a.watermark:
+        picture = Path(a.watermark).suffix.lower() in IMAGE_TYPES
+        watermark = Watermark("" if picture else a.watermark, a.watermark if picture else "", not a.wm_giu_nen,
+                              {"xam": "gray", "do": "red", "xanh": "blue"}[a.wm_mau], a.wm_dam / 100, a.wm_rong / 100,
+                              a.wm_goc, a.wm_lap, a.wm_trang)
     try:
-        eng.parse_pages(a.trang, 1)
+        for spec in (a.trang, a.so_trang, a.wm_trang):
+            eng.parse_pages(spec, 1)
     except eng.PdfEditError as exc:
         ap.error(str(exc))
     results = []
@@ -122,7 +149,8 @@ def run_cli(argv) -> int:
         r = eng.process(job["file"], out, job["new"] or a.moi, job["old"] or a.cu,
                         job["label"] or a.nhan,
                         dataclasses.replace(options, pages=job["pages"] or a.trang), a.mat_khau,
-                        a.thay, not a.phan_biet_hoa, not a.khong_giu_hoa)
+                        a.thay, not a.phan_biet_hoa, not a.khong_giu_hoa,
+                        numbers=numbers, watermark=watermark)
         results.append(r)
         print(f"[{i}/{len(jobs)}] {r.status}: {job['file']}")
         if r.new and not r.error:
@@ -133,6 +161,10 @@ def run_cli(argv) -> int:
             print(f"    ! {note}")
         if r.stamped:
             print(f"    Dán nhãn {r.stamped}/{r.pages} trang")
+        if r.numbered:
+            print(f"    Đánh số {r.numbered}/{r.pages} trang")
+        if r.marked:
+            print(f"    Watermark {r.marked}/{r.pages} trang")
         if r.output:
             print(f"    => {r.output}")
     print("Báo cáo:", write_report(a.ra or Path(jobs[0]["file"]).parent / OUT_NAME, results))

@@ -1,4 +1,4 @@
-# Công cụ PDF: đóng nhãn, thay ký hiệu, tách, gộp, sang Word
+# Công cụ PDF: đóng nhãn, thay ký hiệu, đánh số trang, watermark, tách, gộp, sang Word
 
 **Bản .exe (không cần Python):** giải nén `CongCuPDF.zip` ra Desktop hoặc Documents, mở thư mục rồi bấm đúp `CongCuPDF.exe`. Không cần cài gì, không cần mạng. Giữ nguyên cả thư mục, không tách riêng file `.exe`. Cần Windows 10/11 64-bit.
 
@@ -14,7 +14,7 @@ File gốc không bao giờ bị sửa. Kết quả lưu vào thư mục ghi ở
 
 ## Sửa tài liệu
 
-Thêm file, bật những việc cần làm, xem trang bên phải, rồi bấm **Xử lý**. Ba việc dưới đây dùng riêng hoặc cùng lúc.
+Thêm file, bật những việc cần làm, xem trang bên phải, rồi bấm **Xử lý**. Các việc dưới đây dùng riêng hoặc cùng lúc.
 
 Nhãn, cặp chữ thay và các tuỳ chọn được nhớ cho lần sau (trong file `cai_dat.json`). Kết quả vào thư mục `DA_SUA`, kèm báo cáo CSV.
 
@@ -52,6 +52,25 @@ Nhập **Tìm** và **Thay bằng**, ví dụ `Công Ty A` thành `Bên A`. Bấ
    - `3` – chỉ trang 3; `1,3,5-8` – các trang 1, 3 và từ 5 đến 8; `5-` – từ trang 5 tới hết; `1,cuối` – trang đầu và trang cuối.
    - File nào cần khác thì chọn file đó và nhập vào ô **Riêng file này**.
    - Số trang tính theo thứ tự trong file PDF. Lựa chọn này chỉ áp dụng cho nhãn; chữ và ký hiệu vẫn được thay ở mọi trang.
+
+### Đánh số trang
+
+1. Bật **Đánh số trang**, chọn kiểu: `1`, `1/9`, `Trang 1`, `Trang 1/9` hoặc `- 1 -`.
+2. Chọn đầu trang hay chân trang; trái, giữa hay phải. Chỉnh được cỡ chữ và khoảng cách tới mép.
+3. **Bỏ trang bìa:** nhập `2-` vào ô **Đánh số ở trang**. Trang 2 mang số ghi ở ô **Bắt đầu từ số**, và tổng số trang cũng không tính trang bìa.
+
+- Trang bị bỏ qua ở giữa vẫn được tính: đánh số ở `1,3,5` cho ra số 1, 3, 5.
+- Số trang có sẵn trong tài liệu **không** bị xoá. Nếu số mới đè lên nội dung cũ, phần mềm cảnh báo; hãy đổi vị trí.
+
+### Watermark
+
+1. Bật **Watermark**, chọn **Chữ** (nhập nội dung, chọn màu) hoặc **Ảnh, logo** (PNG, JPG, WEBP, BMP, TIFF, SVG, PDF).
+2. Ảnh được **tự tách nền**, kể cả phần nền nằm giữa hình. Ảnh đã có nền trong suốt được giữ nguyên. Muốn giữ nền thì bỏ chọn **Tự tách nền ảnh**.
+3. Chỉnh độ đậm, bề rộng, hướng ngang hoặc chéo, dán giữa trang hoặc lặp kín trang, và các trang cần dán.
+
+- Tách nền tốt nhất với logo trên nền một màu, kể cả ảnh chụp sáng tối không đều. Phần hình có màu gần giống nền cũng bị tách theo. Nền nhiều chi tiết (ảnh phong cảnh, hoa văn) có thể tách sai, và phần mềm có cảnh báo.
+- Watermark nằm trên nội dung ở dạng mờ, nên hiện được cả trên bản scan. Độ đậm 10–20% thường vẫn dễ đọc chữ.
+- Người có phần mềm chỉnh sửa PDF vẫn có thể gỡ watermark ra.
 
 ## Nhiều file, mỗi file một ký hiệu
 
@@ -99,6 +118,14 @@ Tìm và thay văn bản: thêm `--thay "Công Ty A" "Bên A"` (lặp lại đư
 Chỉ dán một số trang: thêm `--trang 1,3,5-8` (hoặc `dau`, `cuoi`, `le`, `chan`).
 
 Đặt nhãn ở vị trí tuỳ ý: thêm `--toa-do 100 98` (phần trăm ngang và dọc; `0 0` là góc trên trái, `100 100` là góc dưới phải).
+
+Đánh số trang (bỏ trang bìa) và dán watermark:
+
+```powershell
+.\chay.bat --file "D:\TaiLieu\A.pdf" --danh-so "Trang {n}/{t}" --so-trang 2- --so-vi-tri chan-phai
+.\chay.bat --file "D:\TaiLieu\A.pdf" --watermark "D:\Nhan\logo.jpg" --wm-dam 15 --wm-goc 0
+.\chay.bat --file "D:\TaiLieu\A.pdf" --watermark "NỘI BỘ" --wm-mau do --wm-lap
+```
 
 Tách, gộp, chuyển sang Word:
 

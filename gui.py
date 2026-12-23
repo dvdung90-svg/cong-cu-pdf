@@ -16,6 +16,7 @@ import pdf_engine as eng
 import pdf_tools
 import ui_kit as ui
 from jobs import OUT_NAME, expand, read_list, write_report
+from overlays import IMAGE_TYPES, NUMBER_STYLES, PageNumbers, Watermark
 from preview import Previewer, Request, View
 from scan_edit import Patch
 from ui_kit import Card, Scroller, Segments, Worker, px, wrap
@@ -733,7 +734,7 @@ class EditPage(TaskPage):
         s = self.app.settings
         self.label = tk.StringVar(value=s.get("label", ""))
         self.use = {k: tk.BooleanVar(value=s.get(f"use_{k}", d))
-                    for k, d in (("symbol", True), ("text", False), ("label", True))}
+                    for k, d in (("symbol", True), ("text", False), ("label", True), ("number", False), ("water", False))}
         self.files = self.stack(FileList(body, self, [
             ("name", "Tên file", 170, True), ("old", "Ký hiệu cũ", 110, False),
             ("new", "Ký hiệu mới", 110, False), ("state", "Kết quả", 95, False)],
@@ -745,6 +746,11 @@ class EditPage(TaskPage):
                                         "cho mọi file.", self.use["text"], self.touch)))
         self.build_label(self.stack(Card(body, "Đóng nhãn", "Nhãn nội bộ, bảo mật… Áp dụng cho mọi file.",
                                          self.use["label"], self.touch)))
+        self.build_number(self.stack(Card(body, "Đánh số trang", "Nhãn đặt “Tự động” sẽ tránh số trang. "
+                                          "Áp dụng cho mọi file.", self.use["number"], self.touch)))
+        self.build_water(self.stack(Card(body, "Watermark", "Chữ hoặc ảnh mờ in chìm trên trang. "
+                                         "Áp dụng cho mọi file.", self.use["water"], self.touch)))
+        self.ready = True
         self.load_row(None)
         self.show_columns()
 
@@ -855,6 +861,131 @@ class EditPage(TaskPage):
         for var in (self.which, self.bottom):
             var.trace_add("write", lambda *_: self.touch())
         self.show_label()
+
+    def fields(self, parent, saved, defaults):
+        """Bảng các dòng “tên: ô nhập”. Trả về (các biến theo tên, hàm tạo một dòng)."""
+        parent.columnconfigure(1, weight=1)
+        values = {}
+        for key, default in defaults.items():
+            kind = {bool: tk.BooleanVar, float: tk.DoubleVar}.get(type(default), tk.StringVar)
+            value = saved.get(key, default) if isinstance(saved, dict) else default
+            values[key] = kind(value=value if isinstance(value, type(default)) else default)
+            values[key].trace_add("write", lambda *_: self.touch())
+
+        def field(row, text):
+            name = ttk.Label(parent, text=text)
+            name.grid(row=row, column=0, sticky="w", padx=(0, px(12)), pady=px(5))
+            box = ttk.Frame(parent)
+            box.grid(row=row, column=1, sticky="ew", pady=px(5))
+            box.columnconfigure(0, weight=1)
+            box.name = name
+            return box
+        return values, field
+
+    # -- số trang
+    def build_number(self, card):
+        f = card.inside
+        v, field = self.fields(f, self.app.settings.get("number"), {
+            "style": NUMBER_STYLES[0], "align": "center", "edge": "bottom", "first": "1", "size": "12",
+            "margin": "10", "pages": PAGE_CHOICES[0]})
+        self.number = v
+        if v["style"].get() not in NUMBER_STYLES:
+            v["style"].set(NUMBER_STYLES[0])
+        samples = [s.replace("{n}", "1").replace("{t}", "9") for s in NUMBER_STYLES]
+        box = ttk.Combobox(field(0, "Kiểu số"), values=samples, state="readonly")
+        box.grid(sticky="ew")
+        box.current(NUMBER_STYLES.index(v["style"].get()))
+        box.bind("<<ComboboxSelected>>", lambda _e: v["style"].set(NUMBER_STYLES[box.current()]))
+        Segments(field(1, "Vị trí"), v["edge"], [("top", "Đầu trang"), ("bottom", "Chân trang")],
+                 self.touch).grid(sticky="ew")
+        Segments(field(2, ""), v["align"], [("left", "Trái"), ("center", "Giữa"), ("right", "Phải")],
+                 self.touch).grid(sticky="ew")
+        for row, key, text in ((3, "first", "Bắt đầu từ số"), (4, "size", "Cỡ chữ"), (5, "margin", "Cách mép (mm)")):
+            ttk.Entry(field(row, text), textvariable=v[key], width=8).grid(sticky="w")
+        box = field(6, "Đánh số ở trang")
+        ttk.Combobox(box, textvariable=v["pages"], values=PAGE_CHOICES).grid(sticky="ew")
+        wrap(ttk.Label(box, text="Bỏ trang bìa: nhập “2-”, trang 2 sẽ mang số bắt đầu ở trên.",
+                       style="Muted.TLabel")).grid(sticky="ew", pady=(px(3), 0))
+
+    def number_options(self) -> PageNumbers:
+        v = {k: var.get().strip() for k, var in self.number.items()}
+
+        def amount(key, name, low, high, kind=float):
+            try:
+                value = kind(v[key].replace(",", "."))
+                if low <= value <= high:
+                    return value
+            except ValueError:
+                pass
+            raise eng.PdfEditError(f"Đánh số trang: “{name}” phải là số từ {low} tới {high}.")
+        eng.parse_pages(v["pages"], 1)
+        return PageNumbers(v["style"], v["align"], v["edge"] == "top", amount("first", "Bắt đầu từ số", 0, 99999, int),
+                           amount("size", "Cỡ chữ", 5, 72), amount("margin", "Cách mép", 0, 200), pages=v["pages"])
+
+    # -- watermark
+    def build_water(self, card):
+        f = card.inside
+        v, field = self.fields(f, self.app.settings.get("water"), {
+            "kind": "text", "text": "TÀI LIỆU NỘI BỘ", "image": "", "cutout": True, "color": "gray",
+            "opacity": 15.0, "size": 60.0, "angle": "45", "tile": "one", "pages": PAGE_CHOICES[0]})
+        self.water = v
+        Segments(field(0, "Loại"), v["kind"], [("text", "Chữ"), ("image", "Ảnh, logo")], self.touch).grid(sticky="ew")
+        words = field(1, "Nội dung")
+        ttk.Entry(words, textvariable=v["text"]).grid(sticky="ew")
+        color = field(2, "Màu chữ")
+        Segments(color, v["color"], [("gray", "Xám"), ("red", "Đỏ"), ("blue", "Xanh")], self.touch).grid(sticky="ew")
+        pick = field(3, "Ảnh")
+        self.water_name = ttk.Label(pick)
+        self.water_name.grid(row=0, column=0, sticky="ew")
+        self.water_button = ttk.Button(pick, command=self.pick_water)
+        self.water_button.grid(row=0, column=1, sticky="e")
+        self.lockable.append(self.water_button)
+        ttk.Checkbutton(pick, text="Tự tách nền ảnh", variable=v["cutout"]).grid(
+            row=1, column=0, columnspan=2, sticky="w", pady=(px(6), 0))
+        self.water_rows = {"text": (words, color), "image": (pick,)}
+        self.water_shown = {}
+        for row, key, text, low, high in ((4, "opacity", "Độ đậm", 5, 60), (5, "size", "Bề rộng", 15, 100)):
+            box = field(row, text)
+            ttk.Scale(box, from_=low, to=high, variable=v[key]).grid(row=0, column=0, sticky="ew")
+            self.water_shown[key] = ttk.Label(box, width=6, anchor="e")
+            self.water_shown[key].grid(row=0, column=1)
+        Segments(field(6, "Hướng"), v["angle"], [("0", "Ngang"), ("45", "Chéo")], self.touch).grid(sticky="ew")
+        Segments(field(7, "Kiểu dán"), v["tile"], [("one", "Giữa trang"), ("tile", "Lặp kín trang")],
+                 self.touch).grid(sticky="ew")
+        ttk.Combobox(field(8, "Dán vào trang"), textvariable=v["pages"], values=PAGE_CHOICES).grid(sticky="ew")
+        self.show_water()
+
+    def pick_water(self):
+        types = " ".join("*" + t for t in IMAGE_TYPES)
+        if p := filedialog.askopenfilename(title="Chọn ảnh watermark", filetypes=[("Ảnh, logo", types)]):
+            self.water["image"].set(p)
+
+    def show_water(self):
+        kind, path = self.water["kind"].get(), self.water["image"].get()
+        for name, boxes in self.water_rows.items():
+            for box in boxes:
+                for w in (box, box.name):
+                    w.grid() if name == kind else w.grid_remove()
+        missing = path and not Path(path).is_file()
+        self.water_name.configure(text="Không tìm thấy ảnh đã chọn" if missing else Path(path).name if path else
+                                  "Chưa chọn ảnh (PNG, JPG, SVG…)",
+                                  foreground=ui.BAD if missing else ui.INK if path else ui.MUTED)
+        self.water_button.configure(text="Đổi ảnh…" if path else "Chọn ảnh…",
+                                    style="TButton" if path else "Accent.TButton")
+        for key, label in self.water_shown.items():
+            label.configure(text=f"{self.water[key].get():.0f}%")
+
+    def water_options(self) -> Watermark:
+        v = {k: var.get() for k, var in self.water.items()}
+        picture = v["kind"] == "image"
+        if picture and not v["image"]:
+            raise eng.PdfEditError("“Watermark” đang bật nhưng chưa chọn ảnh. Hãy chọn ảnh, hoặc tắt mục này.")
+        if not picture and not v["text"].strip():
+            raise eng.PdfEditError("“Watermark” đang bật nhưng chưa nhập chữ. Hãy nhập, hoặc tắt mục này.")
+        eng.parse_pages(v["pages"], 1)
+        return Watermark("" if picture else v["text"].strip(), v["image"] if picture else "", v["cutout"], v["color"],
+                         round(v["opacity"]) / 100, round(v["size"]) / 100, float(v["angle"]), v["tile"] == "tile",
+                         v["pages"].strip())
 
     # -- ký hiệu của file đang chọn
     def inspect(self, iid, row):
@@ -1064,8 +1195,13 @@ class EditPage(TaskPage):
                                 pages=(row or {}).get("pages") or self.which.get())
 
     # -- xem trước
+    ready = False  # đang dựng màn hình thì chưa phản ứng với thay đổi
+
     def touch(self, delay=250):
+        if not self.ready:
+            return
         self.show_label()
+        self.show_water()
         self.show_columns()
         self.changed()
         self.app.preview.refresh(delay=delay)
@@ -1102,6 +1238,12 @@ class EditPage(TaskPage):
                 eng.parse_pages(r.options.pages, 1)
             except eng.PdfEditError:
                 r.label = ""
+        for key, name, options in (("number", "numbers", self.number_options), ("water", "watermark", self.water_options)):
+            if self.use[key].get():
+                try:
+                    setattr(r, name, options())
+                except eng.PdfEditError:
+                    pass  # đang nhập dở; bấm Xử lý mới báo
         return r
 
     def preview_shown(self, view):
@@ -1123,6 +1265,10 @@ class EditPage(TaskPage):
         if self.use["label"].get() and self.label.get():
             parts.append("Kéo nhãn để đổi chỗ, phím mũi tên để nhích 0,5 mm." if view.label_box
                          else "Trang này không dán nhãn.")
+        if self.use["number"].get() and not view.numbered:
+            parts.append("Trang này không đánh số.")
+        if self.use["water"].get() and not view.marked:
+            parts.append("Trang này không có watermark.")
         return " ".join(view.notes + parts)
 
     # -- chạy
@@ -1151,7 +1297,11 @@ class EditPage(TaskPage):
         if self.use["text"].get() and not texts:
             raise eng.PdfEditError("“Tìm và thay chữ” đang bật nhưng chưa nhập chữ cần tìm. "
                                    "Hãy nhập, hoặc tắt mục này.")
-        if not (symbol or texts or label_on):
+        numbers = self.number_options() if self.use["number"].get() else None
+        water = self.water_options() if self.use["water"].get() else None
+        if water and water.image and not Path(water.image).is_file():
+            raise eng.PdfEditError("Không tìm thấy ảnh watermark đã chọn, hãy chọn lại.")
+        if not (symbol or texts or label_on or numbers or water):
             raise eng.PdfEditError("Hãy bật ít nhất một việc cần làm.")
         if any(row["state"] == "Đang đọc…" for row in rows) and symbol:
             raise eng.PdfEditError("Đang đọc ký hiệu trong các file vừa thêm, hãy đợi vài giây.")
@@ -1181,14 +1331,16 @@ class EditPage(TaskPage):
             swap = symbol and row["new"] and row["old"]
             r = eng.process(row["file"], out, row["new"] if swap else "", row["old"] if swap else "",
                             (row["label"] or common) if label_on else "", options[row["file"]], "",
-                            texts, case, upper, row["patches"] if symbol else ())
+                            texts, case, upper, row["patches"] if symbol else (), numbers, water)
             results.append(r)
             if r.error:
                 return "Lỗi", r.error, "bad", ""
             did = ([f"thay ký hiệu {r.replaced} chỗ"] * bool(swap)
                    + [f"sửa {r.patched} vùng tự khoanh"] * bool(r.patched)
                    + [f"“{a}” {n} chỗ" for a, _b, n in r.texts]
-                   + [f"dán nhãn {r.stamped}/{r.pages} trang"] * bool(r.stamped))
+                   + [f"dán nhãn {r.stamped}/{r.pages} trang"] * bool(r.stamped)
+                   + [f"đánh số {r.numbered}/{r.pages} trang"] * bool(r.numbered)
+                   + [f"dán watermark {r.marked}/{r.pages} trang"] * bool(r.marked))
             note = "Đã " + ", ".join(did) + "."
             if r.warnings:
                 return "Cần kiểm tra", note + "\n• " + "\n• ".join(r.warnings), "warn", r.output
@@ -1199,7 +1351,9 @@ class EditPage(TaskPage):
         return {"label": self.label.get(), "align": self.align.get(), "pos": list(self.pos),
                 "width_mm": self.width_mm, "pages": self.which.get(), "bottom": self.bottom.get(),
                 "pairs": self.text_pairs(), "ignore_case": self.ignore_case.get(),
-                "keep_upper": self.keep_upper.get(), **{f"use_{k}": v.get() for k, v in self.use.items()}}
+                "keep_upper": self.keep_upper.get(), **{f"use_{k}": v.get() for k, v in self.use.items()},
+                "number": {k: v.get() for k, v in self.number.items()},
+                "water": {k: v.get() for k, v in self.water.items()}}
 
 
 class AreaDialog(tk.Toplevel):

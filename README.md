@@ -4,6 +4,7 @@ Phần mềm Windows xử lý PDF hàng loạt, chạy hoàn toàn trên máy, k
 
 - Dán nhãn (Nội bộ, Bảo mật…) vào footer hoặc vị trí bất kỳ, cho mọi trang hay một số trang.
 - Thay ký hiệu tài liệu cũ bằng ký hiệu mới, giữ font, cỡ và màu chữ. Dùng được cả với bản scan.
+- Đánh số trang; dán watermark chữ hoặc ảnh, ảnh được tự tách nền.
 - Tìm và thay chữ, tách file, gộp file, chuyển sang Word (bản scan được đọc thành chữ sửa được).
 
 Cách dùng từng chức năng: [HUONG_DAN.md](HUONG_DAN.md).
