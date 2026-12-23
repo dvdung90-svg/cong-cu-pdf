@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+phat_hanh/
+build/
+dist/
+*.spec
+cai_dat.json
+DA_SUA/
+DA_TACH/
+DA_CHUYEN_WORD/

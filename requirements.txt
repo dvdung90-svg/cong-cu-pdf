@@ -1,0 +1,5 @@
+pymupdf==1.28.2
+fonttools>=4.60
+pdf2docx==0.5.13
+numpy
+opencv-python-headless
