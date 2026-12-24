@@ -49,6 +49,8 @@ class Watermark:
 def number_text(o: PageNumbers, index: int, targets: list[int], count: int) -> str:
     """Chữ ghi ở trang index. Trang bị bỏ qua ở giữa vẫn được tính, như khi đóng quyển."""
     shift = o.first - targets[0]
+    if len(targets) > 1 and targets[-1] - targets[0] == len(targets) - 1:
+        count = targets[-1] + 1  # đánh một khoảng liền: tổng là số của trang cuối khoảng đó
     return o.style.replace("{n}", str(index + shift)).replace("{t}", str(count - 1 + shift))
 
 

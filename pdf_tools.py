@@ -161,7 +161,7 @@ def _load_converter():
         raise PdfEditError("Chưa cài thư viện chuyển sang Word. Hãy chạy lại chay.bat.") from exc
 
 
-def _clean_docx(path) -> None:
+def _clean_docx(path, contents=None) -> list[str]:
     """PDF hay lưu dấu gạch/dấu cách dưới dạng ký tự đặc biệt mà Word không hiện hoặc khó tìm."""
     from docx import Document
     from docx.oxml.ns import qn
@@ -172,7 +172,12 @@ def _clean_docx(path) -> None:
         for node in element.iter(qn("w:t")):
             if node.text:
                 node.text = node.text.replace("\u00ad", "-").replace("\u00a0", " ")
+    notes = []
+    if contents:
+        import toc_word
+        notes = toc_word.put_back(document, *contents)
     document.save(str(path))
+    return notes
 
 
 def _readable_copy(source, password, chosen, scans, warnings) -> bytes:
@@ -197,6 +202,21 @@ def _readable_copy(source, password, chosen, scans, warnings) -> bytes:
         return result.tobytes()
 
 
+def _contents(source, password, stream, chosen, scans):
+    """Lấy mục lục ra khỏi PDF để dựng lại sau. Trả về (PDF đem chuyển, dữ liệu cho toc_word.put_back)."""
+    import toc_word
+    with (pymupdf.open("pdf", stream) if stream else open_pdf(source, password, COPY)) as doc:
+        if not stream and len(chosen) < len(doc):
+            doc.select(chosen)
+        read = {k for k, n in enumerate(chosen) if n in scans}
+        blocks = toc_word.find(doc, read)
+        if not blocks:
+            return stream, None
+        shift = toc_word.check_numbers(doc, blocks, read)
+        toc_word.take_out(doc, blocks)
+        return doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE), (blocks, shift, read)
+
+
 def _short(numbers) -> str:
     return ", ".join(map(str, numbers[:10])) + ("…" if len(numbers) > 10 else "")
 
@@ -214,6 +234,9 @@ def to_word(source, out_dir, pages: str = "", password: str = "", read_scans: bo
         whole, password = True, ""
     elif scans:
         warnings.append(f"Trang {_short([i + 1 for i in scans])} là ảnh scan, không sửa được chữ")
+    stream, contents = _contents(source, password, stream, chosen, scans if read_scans else [])
+    if contents:
+        whole, password = True, ""
     Converter = _load_converter()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -226,7 +249,7 @@ def to_word(source, out_dir, pages: str = "", password: str = "", read_scans: bo
             converter.convert(str(target), pages=None if whole else chosen)
         finally:
             converter.close()
-        _clean_docx(target)
+        warnings += _clean_docx(target, contents)
     except Exception as exc:
         target.unlink(missing_ok=True)  # file dở dang do chính hàm này vừa tạo
         raise PdfEditError(f"Không chuyển được sang Word: {exc}") from exc

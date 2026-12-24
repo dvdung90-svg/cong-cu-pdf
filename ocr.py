@@ -194,6 +194,7 @@ def _plain(text: str) -> str:
 
 def _quality(lines) -> tuple[float, int]:
     """(tỉ lệ từ đọc ra tiếng Việt, số từ như vậy)."""
+    lines = [[w for w in line if not w[0].startswith(LEADER)] for line in lines]
     words = [_plain(w[0]).strip(".,:;()“”\"'!?") for line in lines for w in line]
     good = sum(len(w) >= 2 and bool(_SYLLABLE.fullmatch(w)) for w in words)
     return good / max(len(words), 1), good
@@ -288,6 +289,59 @@ def _level(image, paper, lines) -> None:
                 w[3] = start + slope * (w[1] + w[2]) / 2
 
 
+LEADER = "......"  # từ do phần mềm thêm vào, thay cho cả dãy chấm
+
+
+def _leaders(image, dpi: float = 300) -> list[tuple]:
+    """Các dãy chấm dẫn (mục lục, chỗ để điền): (x0, y0, x1, y1)."""
+    import cv2
+    import numpy as np
+    gray = image.min(axis=2)
+    ink = (gray < int(np.median(gray[::7, ::7])) - 60).astype(np.uint8)
+    _n, marks, stats, _mid = cv2.connectedComponentsWithStats(ink)
+    x, y, w, h, area = stats.T
+    small = (h <= 0.04 * dpi) & (w <= 0.05 * dpi) & (area >= 4)
+    small[0] = False
+    if small.sum() < 5:
+        return []
+    joined = cv2.morphologyEx(small[marks].astype(np.uint8), cv2.MORPH_CLOSE, np.ones((1, int(0.1 * dpi)), np.uint8))
+    joined[(ink > 0) & ~small[marks]] = 0  # “..../..../....” là chỗ điền ngày tháng, không phải một dãy
+    _n, groups, runs, _mid = cv2.connectedComponentsWithStats(joined)
+    dots = np.nonzero(small)[0]
+    owner = groups[y[dots] + h[dots] // 2, x[dots] + w[dots] // 2]
+    found = []
+    for k, (rx, ry, rw, rh, _area) in enumerate(runs[1:].tolist(), 1):
+        if rw < 0.17 * dpi or rh > 0.07 * dpi:
+            continue
+        starts = np.sort(x[dots[owner == k]])
+        if len(starts) < 5:
+            continue
+        gaps = np.diff(starts)
+        # Chấm in cách đều nhau; hạt bẩn trên giấy thì không
+        if (np.abs(gaps - np.median(gaps)) < 0.012 * dpi).mean() > 0.75:
+            found.append((rx, ry, rx + rw, ry + rh))
+    return found
+
+
+def _add_leaders(lines, where, cells, leaders) -> None:
+    """Đưa dãy chấm về đúng dòng, nối các mẩu ở hai đầu dãy chấm thành một dòng."""
+    for x0, y0, x1, y1 in leaders:
+        cell = next((n for n, c in enumerate(cells) if c[0] < (x0 + x1) / 2 < c[2] and c[1] < y0 < c[3]), -1)
+        same = [i for i, line in enumerate(lines) if where[i] == cell and abs(
+            min(line, key=lambda w: min(abs(w[1] - x1), abs(w[2] - x0)))[3] - y1) < 16]
+        size = max((w[4] for i in same for w in lines[i]), default=50.0)
+        dots = [LEADER, float(x0), float(x1), float(y1), size]
+        if not same:
+            lines.append([dots])
+            where.append(cell)
+            continue
+        # Chữ OCR còn đọc ra ngay trên dãy chấm là vết sót
+        words = [w for i in same for w in lines[i] if not (w[1] > x0 - 4 and w[2] < x1 + 4)]
+        lines[same[0]] = sorted(words + [dots], key=lambda w: w[1])
+        for i in reversed(same[1:]):
+            del lines[i], where[i]
+
+
 def _recognize(image):
     """Đọc cả trang. Chữ trong ô bảng hay bị bỏ sót nên từng ô được xếp thành cột dưới trang để đọc."""
     import cv2
@@ -295,6 +349,9 @@ def _recognize(image):
     rules, cells = find_cells(image)
     clean = image.copy()
     clean[cv2.dilate(rules, np.ones((3, 3), np.uint8)) > 0] = np.median(image.reshape(-1, 3)[::97], axis=0)
+    leaders = _leaders(image)
+    for x0, y0, x1, y1 in leaders:  # dãy chấm làm OCR đọc sai cả dòng
+        clean[max(y0 - 3, 0):y1 + 3, max(x0 - 2, 0):x1 + 3] = np.median(image.reshape(-1, 3)[::97], axis=0)
     bare = clean.copy()  # đủ chữ nhưng không còn đường kẻ
     height, width = image.shape[:2]
     parts, spots, y = [clean], [], height
@@ -330,6 +387,7 @@ def _recognize(image):
     where = [cell for line, cell in zip(kept, where) if line]
     lines = [line for line in kept if line]
     _level(bare, paper, lines)
+    _add_leaders(lines, where, cells, leaders)
     tops: dict[int, float] = {}
     for n, c in enumerate(cells):  # cả bảng đứng ở chỗ hàng đầu tiên của nó
         tops[n] = tops[n - 1] if n and c[1] <= cells[n - 1][3] + 60 else c[1]

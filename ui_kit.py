@@ -65,6 +65,7 @@ def _plate(fill: str, stroke: str, radius: int = 6, width: float = 1,
 
 def setup(root: tk.Tk) -> None:
     global _scale
+    _images.clear()  # ảnh thuộc về cửa sổ đã tạo ra nó
     _scale = max(1.0, root.winfo_fpixels("1i") / 96)
     for name, size, weight in (("TkDefaultFont", 10, "normal"), ("TkTextFont", 10, "normal"),
                                ("TkMenuFont", 10, "normal"), ("TkHeadingFont", 9, "normal")):

@@ -885,27 +885,76 @@ class EditPage(TaskPage):
     # -- số trang
     def build_number(self, card):
         f = card.inside
-        v, field = self.fields(f, self.app.settings.get("number"), {
+        saved = self.app.settings.get("number")
+        if isinstance(saved, dict) and "range" not in saved and saved.get("pages", PAGE_CHOICES[0]) != PAGE_CHOICES[0]:
+            saved = {**saved, "range": "pick"}  # lựa chọn lưu từ bản 1.1.0
+        v, field = self.fields(f, saved, {
             "style": NUMBER_STYLES[0], "align": "center", "edge": "bottom", "first": "1", "size": "12",
-            "margin": "10", "pages": PAGE_CHOICES[0]})
+            "margin": "10", "range": "all", "start": "2", "end": "", "pages": PAGE_CHOICES[0]})
         self.number = v
         if v["style"].get() not in NUMBER_STYLES:
             v["style"].set(NUMBER_STYLES[0])
         samples = [s.replace("{n}", "1").replace("{t}", "9") for s in NUMBER_STYLES]
-        box = ttk.Combobox(field(0, "Kiểu số"), values=samples, state="readonly")
-        box.grid(sticky="ew")
-        box.current(NUMBER_STYLES.index(v["style"].get()))
-        box.bind("<<ComboboxSelected>>", lambda _e: v["style"].set(NUMBER_STYLES[box.current()]))
+        self.style_box = ttk.Combobox(field(0, "Kiểu số"), values=samples, state="readonly")
+        self.style_box.grid(sticky="ew")
+        self.style_box.current(NUMBER_STYLES.index(v["style"].get()))
+        self.style_box.bind("<<ComboboxSelected>>",
+                            lambda _e: v["style"].set(NUMBER_STYLES[self.style_box.current()]))
         Segments(field(1, "Vị trí"), v["edge"], [("top", "Đầu trang"), ("bottom", "Chân trang")],
                  self.touch).grid(sticky="ew")
         Segments(field(2, ""), v["align"], [("left", "Trái"), ("center", "Giữa"), ("right", "Phải")],
                  self.touch).grid(sticky="ew")
-        for row, key, text in ((3, "first", "Bắt đầu từ số"), (4, "size", "Cỡ chữ"), (5, "margin", "Cách mép (mm)")):
+        Segments(field(3, "Đánh số ở"), v["range"], [("all", "Mọi trang"), ("from", "Từ trang…"),
+                                                     ("pick", "Tự chọn")], self.touch).grid(sticky="ew")
+        span = field(4, "Từ trang")
+        span.columnconfigure(0, weight=0)
+        ttk.Entry(span, textvariable=v["start"], width=6).grid(row=0, column=0)
+        ttk.Label(span, text="đến trang").grid(row=0, column=1, padx=px(8))
+        ttk.Entry(span, textvariable=v["end"], width=6).grid(row=0, column=2)
+        ttk.Label(span, text="Để trống ô “đến trang” nếu đánh tới hết.", style="Muted.TLabel").grid(
+            row=1, column=0, columnspan=4, sticky="w", pady=(px(3), 0))
+        pick = field(5, "Các trang")
+        ttk.Combobox(pick, textvariable=v["pages"], values=PAGE_CHOICES[1:]).grid(sticky="ew")
+        ttk.Label(pick, text="Chọn sẵn hoặc tự nhập, ví dụ: 1,3,5-8", style="Muted.TLabel").grid(
+            sticky="w", pady=(px(3), 0))
+        self.number_rows = {"from": span, "pick": pick}
+        box = field(6, "Bắt đầu từ số")
+        ttk.Entry(box, textvariable=v["first"], width=8).grid(sticky="w")
+        self.number_hint = wrap(ttk.Label(box, style="Muted.TLabel"))
+        self.number_hint.grid(sticky="ew", pady=(px(3), 0))
+        for row, key, text in ((7, "size", "Cỡ chữ"), (8, "margin", "Cách mép (mm)")):
             ttk.Entry(field(row, text), textvariable=v[key], width=8).grid(sticky="w")
-        box = field(6, "Đánh số ở trang")
-        ttk.Combobox(box, textvariable=v["pages"], values=PAGE_CHOICES).grid(sticky="ew")
-        wrap(ttk.Label(box, text="Bỏ trang bìa: nhập “2-”, trang 2 sẽ mang số bắt đầu ở trên.",
-                       style="Muted.TLabel")).grid(sticky="ew", pady=(px(3), 0))
+        for key in ("range", "start", "end", "pages"):
+            v[key].trace_add("write", lambda *_: self.show_first_numbered())
+        self.show_number()
+
+    def show_number(self):
+        for name, box in self.number_rows.items():
+            for w in (box, box.name):
+                w.grid() if self.number["range"].get() == name else w.grid_remove()
+        try:
+            o = self.number_options()
+            first = eng.parse_pages(o.pages, 100000)[0][0] + 1
+            self.number_hint.configure(foreground=ui.MUTED, text=f"Trang {first} của file ghi số {o.first}, "
+                                       "các trang sau tăng dần.")
+        except (eng.PdfEditError, IndexError) as exc:
+            self.number_hint.configure(foreground=ui.BAD, text=str(exc) or "Chưa chọn trang.")
+
+    def numbered_pages(self) -> list[int]:
+        """Các trang sẽ được đánh số của file đang chọn; trống nếu tắt hoặc đang nhập dở."""
+        row = self.files.rows.get(self.files.current() or "")
+        try:
+            if row and row["count"] and self.use["number"].get():
+                return eng.parse_pages(self.number_options().pages, row["count"])[0]
+        except eng.PdfEditError:
+            pass
+        return []
+
+    def show_first_numbered(self):
+        """Đổi khoảng trang: đưa xem trước tới trang có số, để thấy ngay kết quả."""
+        pages = self.numbered_pages()
+        if self.ready and pages and self.app.preview.page_no not in pages:
+            self.app.preview.page_no = pages[0]
 
     def number_options(self) -> PageNumbers:
         v = {k: var.get().strip() for k, var in self.number.items()}
@@ -918,9 +967,16 @@ class EditPage(TaskPage):
             except ValueError:
                 pass
             raise eng.PdfEditError(f"Đánh số trang: “{name}” phải là số từ {low} tới {high}.")
-        eng.parse_pages(v["pages"], 1)
+        pages = {"all": "", "pick": v["pages"]}.get(v["range"])
+        if pages is None:
+            start = amount("start", "Từ trang", 1, 99999, int)
+            end = amount("end", "đến trang", 1, 99999, int) if v["end"] else ""
+            if end and end < start:
+                raise eng.PdfEditError(f"Đánh số trang: “đến trang” ({end}) phải từ {start} trở lên.")
+            pages = f"{start}-{end}"
+        eng.parse_pages(pages, 1)
         return PageNumbers(v["style"], v["align"], v["edge"] == "top", amount("first", "Bắt đầu từ số", 0, 99999, int),
-                           amount("size", "Cỡ chữ", 5, 72), amount("margin", "Cách mép", 0, 200), pages=v["pages"])
+                           amount("size", "Cỡ chữ", 5, 72), amount("margin", "Cách mép", 0, 200), pages=pages)
 
     # -- watermark
     def build_water(self, card):
@@ -1013,6 +1069,8 @@ class EditPage(TaskPage):
             self.files.put(iid, count=count, found=names, old=old, note=note, tag="", state="", scan=scan)
             if self.files.current() == iid:
                 self.load_row(iid)
+                if not (self.use["label"].get() and self.label.get()):
+                    self.show_first_numbered()  # giờ mới biết file có bao nhiêu trang
                 self.app.preview.refresh_now()
         self.app.worker.submit(work, done, lambda exc: self.files.put(
             iid, note=str(exc), tag="bad", state="Lỗi"))
@@ -1201,6 +1259,7 @@ class EditPage(TaskPage):
         if not self.ready:
             return
         self.show_label()
+        self.show_number()
         self.show_water()
         self.show_columns()
         self.changed()
@@ -1220,7 +1279,7 @@ class EditPage(TaskPage):
                 return pages[0] if pages else 0
         except eng.PdfEditError:
             pass
-        return 0
+        return next(iter(self.numbered_pages()), 0)
 
     def preview_request(self):
         row = self.files.rows.get(self.files.current() or "")
@@ -1266,7 +1325,8 @@ class EditPage(TaskPage):
             parts.append("Kéo nhãn để đổi chỗ, phím mũi tên để nhích 0,5 mm." if view.label_box
                          else "Trang này không dán nhãn.")
         if self.use["number"].get() and not view.numbered:
-            parts.append("Trang này không đánh số.")
+            pages = self.numbered_pages()
+            parts.append("Trang này không đánh số." + (f" Số bắt đầu ở trang {pages[0] + 1}." if pages else ""))
         if self.use["water"].get() and not view.marked:
             parts.append("Trang này không có watermark.")
         return " ".join(view.notes + parts)

@@ -57,8 +57,11 @@ Nhập **Tìm** và **Thay bằng**, ví dụ `Công Ty A` thành `Bên A`. Bấ
 
 1. Bật **Đánh số trang**, chọn kiểu: `1`, `1/9`, `Trang 1`, `Trang 1/9` hoặc `- 1 -`.
 2. Chọn đầu trang hay chân trang; trái, giữa hay phải. Chỉnh được cỡ chữ và khoảng cách tới mép.
-3. **Bỏ trang bìa:** nhập `2-` vào ô **Đánh số ở trang**. Trang 2 mang số ghi ở ô **Bắt đầu từ số**, và tổng số trang cũng không tính trang bìa.
+3. **Đánh số từ trang bất kỳ:** chọn **Từ trang…**, nhập trang bắt đầu. Ô **đến trang** để trống nếu đánh tới hết. Ví dụ bỏ trang bìa: từ trang 2.
+4. **Bắt đầu từ số:** số ghi trên trang đầu tiên được đánh. Từ trang 3, bắt đầu từ số 1 thì trang 3 ghi số 1. Muốn trang 3 ghi số 3 thì nhập 3.
+5. **Tự chọn:** trang lẻ, trang chẵn, hoặc tự nhập như `1,3,5-8`.
 
+- Kiểu `1/9`: số sau là số của trang cuối trong khoảng được đánh.
 - Trang bị bỏ qua ở giữa vẫn được tính: đánh số ở `1,3,5` cho ra số 1, 3, 5.
 - Số trang có sẵn trong tài liệu **không** bị xoá. Nếu số mới đè lên nội dung cũ, phần mềm cảnh báo; hãy đổi vị trí.
 
@@ -102,6 +105,10 @@ Thêm các file, dùng nút **↑** **↓** để xếp thứ tự, rồi bấm 
 Thêm file rồi bấm **Chuyển**. Kết quả `.docx` vào thư mục `DA_CHUYEN_WORD`. Không cần cài Microsoft Word để chuyển.
 
 - Bố cục có thể lệch so với PDF, nhất là bảng phức tạp hoặc nhiều cột; hãy xem lại.
+- **Mục lục** có dãy chấm dẫn (`Điều 1. Mục đích ........ 3`) được dựng thành mục lục thật của Word, cả với bản scan: số trang thẳng hàng, `Ctrl` + bấm để nhảy tới mục, đề mục mang kiểu Heading.
+  - Sửa nội dung xong, bấm chuột phải vào mục lục, chọn **Update Field** để Word tính lại số trang.
+  - Mục lục dài nhiều trang, hoặc có mục không tìm thấy trong thân bài, thì chỉ cập nhật được số trang (chọn cả mục lục rồi bấm `F9`), không tự thêm mục mới.
+  - Mục lục không có dãy chấm chưa được nhận ra, và được chuyển như chữ thường.
 - Bản scan được đọc thành chữ sửa được, kèm bảng; trang quét ngược hoặc nằm ngang được xoay thẳng. Con dấu, chữ ký, logo, hình minh hoạ có khung màu và chữ viết tay bằng mực màu giữ dạng ảnh.
 - Chữ viết tay bằng mực **đen**, hoặc bản scan **đen trắng**, không phân biệt được với chữ in nên vẫn bị đọc thành chữ và thường sai. Hãy kiểm tra các chỗ đó.
 - OCR không đúng tuyệt đối, nhất là dấu của chữ IN HOA, số và tên riêng. Hãy đọc soát lại trước khi dùng.

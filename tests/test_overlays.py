@@ -79,6 +79,13 @@ class Overlays(unittest.TestCase):
             tails = [page.get_text().split("lieu")[1].strip() for page in doc]
         self.assertEqual((tails, r.numbered), (["", "1/3", "2/3", "3/3"], 3))
 
+    def test_middle_range_and_odd_pages(self):
+        for pages, first, expected in (("2-3", 1, ["", "1/2", "2/2", ""]), ("3-", 3, ["", "", "3/4", "4/4"]),
+                                       ("lẻ", 1, ["1/4", "", "3/4", ""])):
+            _r, doc = self.run_ok(self.pdf(), numbers=ov.PageNumbers("{n}/{t}", pages=pages, first=first))
+            with doc:
+                self.assertEqual([p.get_text().split("lieu")[1].strip() for p in doc], expected)
+
     def test_warns_about_existing_number_and_label_avoids_new_one(self):
         r, doc = self.run_ok(self.pdf(footer="1"), numbers=ov.PageNumbers())
         doc.close()

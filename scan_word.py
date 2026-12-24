@@ -39,7 +39,8 @@ def rebuild(target, page, read: ocr.OcrPage) -> int:
             if k and w.x0 - line[k - 1].x1 > 2.2 * w.size:  # khoảng trống lớn: cột khác
                 _write(new, first.x0, line[k - 1].x1, base, z, size, style, text)
                 text, first = [], w
-            text.append(w.text)
+            dots = w.text.startswith(ocr.LEADER)
+            text.append("." * max(3, int((w.x1 - w.x0) * z / (0.25 * size))) if dots else w.text)
         _write(new, first.x0, line[-1].x1, base, z, size, style, text)
     for x0, y0, x1, y1 in pictures:
         taken[y0:y1, x0:x1] = 1
@@ -264,7 +265,7 @@ def _styles(image, read) -> list[tuple]:
     found, height = [], image.shape[0]
     for line in read.lines:
         looks = []
-        for w in sorted(line, key=lambda w: -len(w.text))[:3]:
+        for w in sorted((w for w in line if not w.text.startswith(ocr.LEADER)), key=lambda w: -len(w.text))[:3]:
             ink = _Ink(image, w.x0 - 6, max(w.base - 1.2 * w.size, 0), w.x1 + 6,
                        min(w.base + 0.45 * w.size, height))
             if not ink.crop.size:
